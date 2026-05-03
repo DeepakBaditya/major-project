@@ -5,3 +5,11 @@ ultralytics
 opencv-python-headless
 numpy
 pillow
+pymongo
+bcrypt
+pyjwt
+python-dotenv
+mailjet-rest
+imageio-ffmpeg
+imageio
+av

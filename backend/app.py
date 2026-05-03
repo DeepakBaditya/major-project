@@ -1,6 +1,7 @@
 import base64
 import os
 import time
+import threading
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -12,6 +13,13 @@ from flask_cors import CORS
 from flask_socketio import SocketIO, emit
 from ultralytics import YOLO
 
+# Import auth and database modules
+from database import init_indexes, get_db
+from routes_auth import auth_bp
+from routes_alerts import alerts_bp
+from alert_manager import alert_manager
+from email_service import send_alert_email
+
 # Patch to allow loading
 import ultralytics.nn.tasks
 original_torch_safe_load = ultralytics.nn.tasks.torch_safe_load
@@ -22,23 +30,35 @@ def patched_torch_safe_load(file):
 ultralytics.nn.tasks.torch_safe_load = patched_torch_safe_load
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(ROOT_DIR, 'best.pt')
+WEAPON_MODEL_PATH = os.path.join(ROOT_DIR, 'best.pt')
+SHOPLIFTING_MODEL_PATH = os.path.join(ROOT_DIR, 'shoplifting-best.pt')
 
 BACKEND_HOST = '0.0.0.0'
 BACKEND_PORT = 8000
 
-# Alert threshold for weapon detection (0.0 to 1.0)
+# Alert threshold for weapon and shoplifting detection (0.0 to 1.0)
 ALERT_CONFIDENCE_THRESHOLD = float(os.getenv('ALERT_CONFIDENCE_THRESHOLD', '0.7'))
 
-# Load YOLOv8 model once at startup.
+# Load YOLOv8 models once at startup.
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
-print(f'Loading YOLO model on device: {device}')
+print(f'Loading YOLO models on device: {device}')
 print(f'Alert confidence threshold: {ALERT_CONFIDENCE_THRESHOLD}')
-model = YOLO(MODEL_PATH)
+weapon_model = YOLO(WEAPON_MODEL_PATH)
+shoplifting_model = YOLO(SHOPLIFTING_MODEL_PATH)
 
 app = Flask(__name__)
 CORS(app, origins='*')
 socketio = SocketIO(app, cors_allowed_origins='*', async_mode='threading')
+
+# Initialize database
+try:
+    init_indexes()
+except Exception as e:
+    print(f"Warning: Database initialization failed: {e}")
+
+# Register blueprints
+app.register_blueprint(auth_bp)
+app.register_blueprint(alerts_bp)
 
 
 @app.route('/health')
@@ -104,36 +124,72 @@ def handle_frame(payload: Dict[str, Any]):
         return
 
     start_time = time.perf_counter()
-    results = model(image, device=device, imgsz=640, conf=0.3, verbose=False)
+    
+    # Run both models
+    weapon_results = weapon_model(image, device=device, imgsz=640, conf=0.3, verbose=False)
+    shoplifting_results = shoplifting_model(image, device=device, imgsz=640, conf=0.3, verbose=False)
+    
     elapsed = time.perf_counter() - start_time
 
-    result = results[0]
-    detection = parse_detections(result)
-    alert_type = 'weapon' if len(detection['boxes']) > 0 else 'no-threat'
+    # Parse detections from both models
+    weapon_detection = parse_detections(weapon_results[0])
+    shoplifting_detection = parse_detections(shoplifting_results[0])
+    
+    # Combine all detections for display
+    all_detections = weapon_detection['boxes'] + shoplifting_detection['boxes']
+    
+    # Determine alert type based on what was detected
+    weapon_detected = any(
+        box['confidence'] > ALERT_CONFIDENCE_THRESHOLD
+        for box in weapon_detection['boxes']
+    )
+    shoplifting_detected = any(
+        box['confidence'] > ALERT_CONFIDENCE_THRESHOLD
+        for box in shoplifting_detection['boxes']
+    )
+    
+    # Priority: weapon detection > shoplifting detection > no threat 
+    if weapon_detected:
+        alert_type = 'weapon'
+    elif shoplifting_detected:
+        alert_type = 'shoplifting'
+    else:
+        alert_type = 'no-threat'
+    
     timestamp = datetime.utcnow().isoformat() + 'Z'
 
     payload_out = {
         'cameraId': camera_id,
         'alertType': alert_type,
         'timestamp': timestamp,
-        'detections': detection['boxes'],
+        'detections': all_detections,
         'inferenceTimeMs': round(elapsed * 1000, 1),
     }
 
     emit('detection', payload_out)
 
-    # Check if any weapon detection exceeds threshold
-    weapon_detected = any(
-        box['label'].lower() == 'weapon' and box['confidence'] > ALERT_CONFIDENCE_THRESHOLD
-        for box in detection['boxes']
-    )
-
-    if weapon_detected:
+    # Send detection to alert manager for debouncing and processing
+    if weapon_detected or shoplifting_detected:
+        # Get user email from request (would need to be passed in payload)
+        user_email = payload.get('userEmail')
+        camera_name = payload.get('cameraName', camera_id)
+        
+        # Add detection to alert manager (handles 60-second debounce)
+        alert_manager.add_detection(
+            camera_id=camera_id,
+            alert_type=alert_type,
+            camera_name=camera_name,
+            image=image,
+            detections=all_detections,
+            user_email=user_email
+        )
+        
+        # Emit real-time detection alert to frontend for immediate feedback
         alert_payload = {
             'id': f'alert-{int(time.time() * 1000)}',
             'cameraId': camera_id,
-            'cameraName': payload.get('cameraName', camera_id),
-            'type': 'weapon',
+            'cameraName': camera_name,
+            'type': alert_type,
             'timestamp': timestamp,
         }
         emit('alert', alert_payload)

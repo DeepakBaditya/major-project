@@ -1,0 +1,51 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://marketplace.visualstudio.com/items?itemName=pomdtr.excalidraw-editor",
+  "elements": [
+    {
+      "id": "-LNf9aHwePFsD0RcqGaQr",
+      "type": "text",
+      "x": 323.828125,
+      "y": -289.5077926317859,
+      "width": 219.05984497070312,
+      "height": 175,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "index": "a1",
+      "roundness": null,
+      "seed": 738459855,
+      "version": 141,
+      "versionNonce": 828714273,
+      "isDeleted": false,
+      "boundElements": null,
+      "updated": 1777825247370,
+      "link": null,
+      "locked": false,
+      "text": "registration\nalert email with images\ninfo in dashboard\nmultiple cameras\ndeployment\nalert after 1 min\ncctv connection",
+      "fontSize": 20,
+      "fontFamily": 5,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "containerId": null,
+      "originalText": "registration\nalert email with images\ninfo in dashboard\nmultiple cameras\ndeployment\nalert after 1 min\ncctv connection",
+      "autoResize": true,
+      "lineHeight": 1.25
+    }
+  ],
+  "appState": {
+    "gridSize": 20,
+    "gridStep": 5,
+    "gridModeEnabled": false,
+    "viewBackgroundColor": "#ffffff"
+  },
+  "files": {}
+}

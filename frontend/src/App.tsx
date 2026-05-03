@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { DetectionProvider } from "./contexts/DetectionContext";
 import LoginPage from "./pages/LoginPage";
+import SignupPage from "./pages/SignupPage";
 import Dashboard from "./pages/Dashboard";
 import LiveCameras from "./pages/LiveCameras";
 import AlertsPage from "./pages/AlertsPage";
@@ -10,9 +11,13 @@ import Sidebar from "./components/Sidebar";
 function AppContent() {
   const { isAuthenticated } = useAuth();
   const [currentPage, setCurrentPage] = useState("dashboard");
+  const [authPage, setAuthPage] = useState<"login" | "signup">("login");
 
   if (!isAuthenticated) {
-    return <LoginPage />;
+    if (authPage === "signup") {
+      return <SignupPage onSwitchToLogin={() => setAuthPage("login")} />;
+    }
+    return <LoginPage onSwitchToSignup={() => setAuthPage("signup")} />;
   }
 
   const renderPage = () => {
