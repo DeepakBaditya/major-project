@@ -1,31 +1,53 @@
-version: "3.8"
-
 services:
+  mongo:
+    image: mongo:7
+    container_name: security-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - app-network
+
   backend:
     build:
-      context: .
-      dockerfile: Dockerfile.backend
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: security-backend
+    restart: unless-stopped
+    depends_on:
+      - mongo
+    env_file:
+      - ./backend/.env
+    environment:
+      - MONGODB_URI=mongodb://mongo:27017
+      - PYTHONUNBUFFERED=1
     ports:
       - "8000:8000"
-    environment:
-      - ALERT_CONFIDENCE_THRESHOLD=0.7
     volumes:
-      - ./backend/best.pt:/app/best.pt:ro
+      - ./backend/recordings:/app/recordings
     networks:
       - app-network
 
   frontend:
     build:
-      context: .
-      dockerfile: Dockerfile.frontend
-    ports:
-      - "80:80"
-    environment:
-      - VITE_BACKEND_URL=http://backend:8000
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:8000
+        VITE_BACKEND_URL: http://localhost:8000
+    container_name: security-frontend
+    restart: unless-stopped
     depends_on:
       - backend
+    ports:
+      - "3000:80"
     networks:
       - app-network
+
+volumes:
+  mongo_data:
 
 networks:
   app-network:

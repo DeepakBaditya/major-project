@@ -12,6 +12,10 @@ export interface Alert {
   cameraName: string;
   type: 'weapon' | 'shoplifting';
   timestamp: string;
+  message?: string;
+  imageUrl?: string;
+  videoPath?: string;
+  emailSent?: boolean;
 }
 
 export interface DashboardStats {

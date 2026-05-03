@@ -5,6 +5,7 @@ import { mockAlerts, mockCameras } from "../data/mockData";
 interface DetectionContextValue {
   cameras: Camera[];
   alerts: Alert[];
+  setAlerts: (alerts: Alert[]) => void;
   updateCameraStatus: (
     cameraId: string,
     detectionStatus: Camera["detectionStatus"],
@@ -37,7 +38,7 @@ export function DetectionProvider({ children }: { children: ReactNode }) {
 
   return (
     <DetectionContext.Provider
-      value={{ cameras, alerts, updateCameraStatus, addAlert }}
+      value={{ cameras, alerts, setAlerts, updateCameraStatus, addAlert }}
     >
       {children}
     </DetectionContext.Provider>

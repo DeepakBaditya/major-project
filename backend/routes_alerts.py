@@ -20,7 +20,7 @@ def get_alerts_history():
         alerts = db['alerts']
         
         # Build query filter
-        query_filter = {}
+        query_filter = {'$or': [{'user_email': request.email}, {'user_email': None}]}
         if alert_type:
             query_filter['alert_type'] = alert_type
         if camera_id:
@@ -47,8 +47,12 @@ def get_alerts_history():
                 'timestamp': alert.get('timestamp').isoformat() if alert.get('timestamp') else '',
                 'duration_seconds': alert.get('duration_seconds', 0),
                 'detections_count': alert.get('detections_count', 0),
-                'image_path': alert.get('image_path'),
+                'alert_message': alert.get('alert_message', ''),
+                'has_image': bool(alert.get('has_image', False)),
+                'image_url': alert.get('image_url'),
                 'video_path': alert.get('video_path'),
+                'video_url': alert.get('video_url'),
+                'video_extension': alert.get('video_extension'),
                 'email_sent': alert.get('email_sent', False),
             })
         
@@ -71,7 +75,7 @@ def get_alert_detail(alert_id):
         db = get_db()
         alerts = db['alerts']
         
-        alert = alerts.find_one({'_id': ObjectId(alert_id)})
+        alert = alerts.find_one({'_id': ObjectId(alert_id), 'user_email': request.email})
         if not alert:
             return jsonify({'error': 'Alert not found'}), 404
         
@@ -84,8 +88,12 @@ def get_alert_detail(alert_id):
                 'timestamp': alert.get('timestamp').isoformat() if alert.get('timestamp') else '',
                 'duration_seconds': alert.get('duration_seconds', 0),
                 'detections_count': alert.get('detections_count', 0),
-                'image_path': alert.get('image_path'),
+                'alert_message': alert.get('alert_message', ''),
+                'has_image': bool(alert.get('has_image', False)),
+                'image_url': alert.get('image_url'),
                 'video_path': alert.get('video_path'),
+                'video_url': alert.get('video_url'),
+                'video_extension': alert.get('video_extension'),
                 'email_sent': alert.get('email_sent', False),
             }
         }), 200
@@ -105,7 +113,7 @@ def download_alert_file(filename):
         if '..' in filename or '/' in filename or '\\' in filename:
             return jsonify({'error': 'Invalid filename'}), 400
         
-        recordings_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'recordings')
+        recordings_dir = os.path.join(os.path.dirname(__file__), 'recordings')
         filepath = os.path.join(recordings_dir, filename)
         
         # Verify file exists and is in recordings directory

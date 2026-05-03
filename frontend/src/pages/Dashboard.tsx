@@ -5,14 +5,55 @@ import {
   Shield,
   Activity,
 } from "lucide-react";
-import { mockCameras, mockAlerts } from "../data/mockData";
+import { useEffect, useMemo, useState } from "react";
+import { useDetection } from "../contexts/DetectionContext";
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function Dashboard() {
-  const totalCameras = mockCameras.length;
-  const weaponAlerts = mockAlerts.filter((a) => a.type === "weapon").length;
-  const shopliftingAlerts = mockAlerts.filter(
-    (a) => a.type === "shoplifting",
-  ).length;
+  const { cameras, alerts } = useDetection();
+  const [serverWeaponAlerts, setServerWeaponAlerts] = useState<number | null>(
+    null,
+  );
+  const [serverShopliftingAlerts, setServerShopliftingAlerts] = useState<
+    number | null
+  >(null);
+
+  useEffect(() => {
+    async function loadStats() {
+      const token = localStorage.getItem("access_token");
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/alerts/statistics?days=3650`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (!res.ok) return;
+        setServerWeaponAlerts(data.weapon_alerts ?? 0);
+        setServerShopliftingAlerts(data.shoplifting_alerts ?? 0);
+      } catch {
+        // Fallback to local context counts
+      }
+    }
+    loadStats();
+  }, []);
+
+  const localWeaponAlerts = useMemo(
+    () => alerts.filter((a) => a.type === "weapon").length,
+    [alerts],
+  );
+  const localShopliftingAlerts = useMemo(
+    () => alerts.filter((a) => a.type === "shoplifting").length,
+    [alerts],
+  );
+
+  const totalCameras = cameras.length;
+  const weaponAlerts =
+    serverWeaponAlerts !== null ? serverWeaponAlerts : localWeaponAlerts;
+  const shopliftingAlerts =
+    serverShopliftingAlerts !== null
+      ? serverShopliftingAlerts
+      : localShopliftingAlerts;
   const systemStatus = "Active";
 
   return (

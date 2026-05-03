@@ -51,6 +51,8 @@ def token_required(f):
                 token = auth_header.split(" ")[1]
             except IndexError:
                 return jsonify({'error': 'Invalid token format'}), 401
+        elif request.args.get('token'):
+            token = request.args.get('token')
         
         if not token:
             return jsonify({'error': 'Token is missing'}), 401

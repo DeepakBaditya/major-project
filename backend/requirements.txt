@@ -13,3 +13,4 @@ mailjet-rest
 imageio-ffmpeg
 imageio
 av
+cloudinary

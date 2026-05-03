@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import CameraCard from "../components/CameraCard";
 import { useDetection } from "../contexts/DetectionContext";
+import { useAuth } from "../contexts/AuthContext";
 import { Camera } from "../types";
 import { Signal } from "lucide-react";
 
@@ -40,6 +41,7 @@ interface ErrorPayload {
 
 export default function LiveCameras() {
   const { cameras, updateCameraStatus, addAlert } = useDetection();
+  const { user } = useAuth();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const modalVideoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(document.createElement("canvas"));
@@ -54,10 +56,33 @@ export default function LiveCameras() {
   const [connectionStatus, setConnectionStatus] = useState("connecting");
   const [inferenceMs, setInferenceMs] = useState<number | null>(null);
   const [detections, setDetections] = useState<DetectionBox[]>([]);
+  const lastBeepAtRef = useRef<number>(0);
   const selectedCameraId = CAMERA_ID;
   const [focusedCamera, setFocusedCamera] = useState<Camera | null>(null);
 
   useEffect(() => {
+    const playBeep = (isWeapon: boolean) => {
+      const now = Date.now();
+      if (now - lastBeepAtRef.current < 1000) return;
+      lastBeepAtRef.current = now;
+
+      const AudioCtx = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = isWeapon ? 900 : 700;
+      gain.gain.value = 0.08;
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + 0.18);
+      oscillator.onended = () => {
+        ctx.close();
+      };
+    };
+
     const socket = io(BACKEND_URL, {
       transports: ["websocket"],
       reconnectionAttempts: 3,
@@ -78,8 +103,10 @@ export default function LiveCameras() {
 
       if (payload.alertType === "weapon") {
         detectionStatus = "weapon";
+        playBeep(true);
       } else if (payload.alertType === "shoplifting") {
         detectionStatus = "shoplifting";
+        playBeep(false);
       }
 
       updateCameraStatus(payload.cameraId, detectionStatus);
@@ -157,6 +184,7 @@ export default function LiveCameras() {
       socket.emit("frame", {
         cameraId: CAMERA_ID,
         cameraName: CAMERA_NAME,
+        userEmail: user?.email,
         image,
       });
     }, 250);
@@ -164,7 +192,7 @@ export default function LiveCameras() {
     return () => {
       window.clearInterval(interval);
     };
-  }, []);
+  }, [user?.email]);
 
   useEffect(() => {
     const drawDetections = (

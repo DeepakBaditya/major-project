@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 import cv2
 import numpy as np
 import torch
+from dotenv import load_dotenv
 from flask import Flask, request
 from flask_cors import CORS
 from flask_socketio import SocketIO, emit
@@ -18,11 +19,13 @@ from database import init_indexes, get_db
 from routes_auth import auth_bp
 from routes_alerts import alerts_bp
 from alert_manager import alert_manager
-from email_service import send_alert_email
 
 # Patch to allow loading
 import ultralytics.nn.tasks
 original_torch_safe_load = ultralytics.nn.tasks.torch_safe_load
+
+# Load environment variables from backend/.env
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 def patched_torch_safe_load(file):
     return torch.load(file, map_location='cpu', weights_only=False), file
@@ -61,6 +64,14 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(alerts_bp)
 
 
+def emit_delayed_alert(alert_payload: Dict[str, Any]) -> None:
+    """Broadcast delayed alert events after alert manager confirms 60s detection."""
+    socketio.emit('alert', alert_payload)
+
+
+alert_manager.set_alert_callback(emit_delayed_alert)
+
+
 @app.route('/health')
 def health():
     return {'status': 'ok', 'model_loaded': True, 'device': device}
@@ -96,6 +107,14 @@ def parse_detections(result: Any) -> Dict[str, Any]:
                 'label': names.get(int(cls), 'object'),
             })
     return {'boxes': boxes}
+
+def has_matching_detection(boxes: list, threshold: float, keywords: list[str]) -> bool:
+    for box in boxes:
+        label = str(box.get('label', '')).lower()
+        confidence = float(box.get('confidence', 0.0))
+        if confidence >= threshold and any(keyword in label for keyword in keywords):
+            return True
+    return False
 
 
 @socketio.on('connect')
@@ -139,13 +158,15 @@ def handle_frame(payload: Dict[str, Any]):
     all_detections = weapon_detection['boxes'] + shoplifting_detection['boxes']
     
     # Determine alert type based on what was detected
-    weapon_detected = any(
-        box['confidence'] > ALERT_CONFIDENCE_THRESHOLD
-        for box in weapon_detection['boxes']
+    weapon_detected = has_matching_detection(
+        weapon_detection['boxes'],
+        ALERT_CONFIDENCE_THRESHOLD,
+        ['weapon', 'gun', 'knife', 'pistol', 'rifle'],
     )
-    shoplifting_detected = any(
-        box['confidence'] > ALERT_CONFIDENCE_THRESHOLD
-        for box in shoplifting_detection['boxes']
+    shoplifting_detected = has_matching_detection(
+        shoplifting_detection['boxes'],
+        ALERT_CONFIDENCE_THRESHOLD,
+        ['shoplifting', 'steal', 'theft'],
     )
     
     # Priority: weapon detection > shoplifting detection > no threat 
@@ -168,31 +189,17 @@ def handle_frame(payload: Dict[str, Any]):
 
     emit('detection', payload_out)
 
-    # Send detection to alert manager for debouncing and processing
-    if weapon_detected or shoplifting_detected:
-        # Get user email from request (would need to be passed in payload)
-        user_email = payload.get('userEmail')
-        camera_name = payload.get('cameraName', camera_id)
-        
-        # Add detection to alert manager (handles 60-second debounce)
-        alert_manager.add_detection(
-            camera_id=camera_id,
-            alert_type=alert_type,
-            camera_name=camera_name,
-            image=image,
-            detections=all_detections,
-            user_email=user_email
-        )
-        
-        # Emit real-time detection alert to frontend for immediate feedback
-        alert_payload = {
-            'id': f'alert-{int(time.time() * 1000)}',
-            'cameraId': camera_id,
-            'cameraName': camera_name,
-            'type': alert_type,
-            'timestamp': timestamp,
-        }
-        emit('alert', alert_payload)
+    # Always pass frame state to alert manager so it can debounce + manage recording lifecycle
+    user_email = payload.get('userEmail')
+    camera_name = payload.get('cameraName', camera_id)
+    alert_manager.add_detection(
+        camera_id=camera_id,
+        alert_type=alert_type,
+        camera_name=camera_name,
+        image=image,
+        detections=all_detections,
+        user_email=user_email
+    )
 
 
 if __name__ == '__main__':
