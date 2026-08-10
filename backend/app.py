@@ -7,7 +7,7 @@ from ultralytics import YOLO
 
 # Init app
 app = Flask(__name__)
-socketio = SocketIO(app, cors_allowed_origins="*")
+socketio = SocketIO(app, async_mode='threading')
 
 # Load YOLO model
 model = YOLO("best.pt")
@@ -20,6 +20,7 @@ def process_frame(frame):
 
     detected = False
     labels = []
+    detections = []
 
     for r in results:
         boxes = r.boxes
@@ -32,19 +33,18 @@ def process_frame(frame):
 
                 if conf > 0.4:
                     labels.append(label)
+                    x1, y1, x2, y2 = map(float, box.xyxy[0])
+                    detections.append({
+                        'label': label,
+                        'confidence': conf,
+                        'bbox': [x1, y1, x2, y2],
+                        'is_weapon': label in WEAPON_CLASSES
+                    })
 
                 if label in WEAPON_CLASSES and conf > 0.4:
                     detected = True
 
-                # Draw bounding box
-                color = (0, 0, 255) if label in WEAPON_CLASSES else (0, 255, 0)  # Red for weapons, green for others
-                x1, y1, x2, y2 = map(int, box.xyxy[0])
-                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-                cv2.putText(frame, f"{label} {conf:.2f}", 
-                            (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX,
-                            0.5, color, 2)
-
-    return frame, detected, labels
+    return detected, labels, detections
 
 
 @socketio.on('video_frame')
@@ -69,16 +69,14 @@ def handle_frame(data):
         if frame is None:
             raise ValueError('Unable to decode frame')
 
-        processed_frame, detected, labels = process_frame(frame)
-
-        _, buffer = cv2.imencode('.jpg', processed_frame)
-        jpg_as_text = base64.b64encode(buffer).decode('utf-8')
+        frame = cv2.resize(frame, (320, 240))  # Resize for faster processing
+        detected, labels, detections = process_frame(frame)
 
         emit('processed_frame', {
             "cameraId": camera_id,
-            "image": "data:image/jpeg;base64," + jpg_as_text,
             "alert": detected,
             "detectedLabels": labels,
+            "detections": detections,
             "threatType": 'weapon' if detected else 'no-threat'
         })
 

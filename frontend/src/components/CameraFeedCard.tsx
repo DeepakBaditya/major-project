@@ -21,7 +21,7 @@ export default function CameraFeedCard({
   const [status, setStatus] = useState<Camera["detectionStatus"]>(
     camera.detectionStatus,
   );
-  const [processedImage, setProcessedImage] = useState<string>("");
+  const [detections, setDetections] = useState<any[]>([]);
   const [labelText, setLabelText] = useState<string>(
     "Waiting for detection...",
   );
@@ -65,9 +65,7 @@ export default function CameraFeedCard({
         return;
       }
 
-      if (payload.image) {
-        setProcessedImage(payload.image);
-      }
+      setDetections(payload.detections || []);
 
       const labels: string[] = payload.detectedLabels || [];
       const hasWeapon = payload.alert === true;
@@ -83,15 +81,27 @@ export default function CameraFeedCard({
       if (hasWeapon) {
         setLabelText(`Weapon detected: ${labels.join(", ")}`);
         if (!alertSentRef.current) {
-          onAlert({
-            id: `alert-${camera.id}-${Date.now()}`,
-            cameraId: camera.id,
-            cameraName: camera.name,
-            type: "weapon",
-            timestamp: new Date().toISOString(),
-            image: processedImage,
-          });
-          alertSentRef.current = true;
+          // Capture current frame for alert
+          if (videoRef.current && canvasRef.current) {
+            const video = videoRef.current;
+            const canvas = canvasRef.current;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              canvas.width = 320;
+              canvas.height = 240;
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const alertImage = canvas.toDataURL("image/jpeg", 0.5);
+              onAlert({
+                id: `alert-${camera.id}-${Date.now()}`,
+                cameraId: camera.id,
+                cameraName: camera.name,
+                type: "weapon",
+                timestamp: new Date().toISOString(),
+                image: alertImage,
+              });
+              alertSentRef.current = true;
+            }
+          }
         }
       } else if (labels.length > 0) {
         setLabelText(`Detected: ${labels.join(", ")}`);
@@ -107,6 +117,32 @@ export default function CameraFeedCard({
     };
   }, [camera.id, camera.name, onAlert, onStatusChange, socketUrl]);
 
+  // Draw detections on canvas
+  useEffect(() => {
+    if (!canvasRef.current) return;
+
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Clear previous drawings
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw detections
+    detections.forEach((det: any) => {
+      const [x1, y1, x2, y2] = det.bbox;
+
+      const color = det.is_weapon ? "red" : "green";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+      ctx.fillStyle = color;
+      ctx.font = "12px Arial";
+      ctx.fillText(`${det.label} ${det.confidence.toFixed(2)}`, x1, y1 - 5);
+    });
+  }, [detections]);
+
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (!videoRef.current || !canvasRef.current || !socketRef.current) {
@@ -115,19 +151,19 @@ export default function CameraFeedCard({
 
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
+      canvas.width = 320; // Reduced resolution
+      canvas.height = 240;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const frameData = canvas.toDataURL("image/jpeg", 0.7);
+      const frameData = canvas.toDataURL("image/jpeg", 0.5); // Higher compression
       socketRef.current.emit("video_frame", {
         image: frameData,
         cameraId: camera.id,
         cameraName: camera.name,
       });
-    }, 2000); // Increased interval to reduce lag
+    }, 5000); // Very slow interval for minimal lag
 
     return () => window.clearInterval(interval);
   }, [camera.id, camera.name]);
@@ -154,16 +190,14 @@ export default function CameraFeedCard({
         <video
           ref={videoRef}
           className="w-full h-full object-cover"
+          style={{ transform: "scaleX(-1)" }}
           muted
           playsInline
         />
-        {processedImage && (
-          <img
-            src={processedImage}
-            alt="Processed feed"
-            className="absolute inset-0 w-full h-full object-cover opacity-90"
-          />
-        )}
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        />
         <div className="absolute bottom-3 left-3 bg-black/70 text-white px-3 py-2 rounded-md text-sm">
           {streamError || labelText}
         </div>
